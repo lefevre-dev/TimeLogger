@@ -1,5 +1,9 @@
 packages
 .vs
 bin
+obj
+publish
 Debug
 Release
+*.user
+*.suo

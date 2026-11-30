@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Data.SQLite;
 using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
@@ -17,7 +16,6 @@ namespace TimeLoggerApp
         [STAThread]
         static void Main()
         {
-
             Process curr = Process.GetCurrentProcess();
             Process[] procs = Process.GetProcessesByName(curr.ProcessName);
 
@@ -27,74 +25,139 @@ namespace TimeLoggerApp
                 return;
             }
 
-
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            //Application.Run(new Form1());
             Application.Run(new MyCustomApplicationContext());
         }
     }
 
     public class MyCustomApplicationContext : ApplicationContext
     {
-        private NotifyIcon trayIcon;
-        private Timer timer = new Timer();
-        private Timer timer_icon = new Timer();
-        private Timer timer_day_report = new Timer();
+        private readonly NotifyIcon trayIcon;
+        private readonly MenuItem autoStartItem;
+        private readonly Timer timer = new Timer();
+        private readonly Timer timer_icon = new Timer();
+        private readonly Timer timer_day_report = new Timer();
+
         private DateTime last_time = new DateTime();
         private DateTime last_day_report_prompt_date = DateTime.MinValue;
-        Form1 form;
-        Summary summary;
+        private Form1 form;
+        private Summary summary;
+
         public MyCustomApplicationContext()
         {
             System.Reflection.Assembly assembly = System.Reflection.Assembly.GetExecutingAssembly();
-            System.Diagnostics.FileVersionInfo fvi = System.Diagnostics.FileVersionInfo.GetVersionInfo(assembly.Location);
-            // Initialize Tray Icon
-            trayIcon = new NotifyIcon()
+            FileVersionInfo fvi = FileVersionInfo.GetVersionInfo(assembly.Location);
+
+            autoStartItem = new MenuItem("Start with Windows", ToggleAutoStart);
+
+            trayIcon = new NotifyIcon
             {
                 Icon = Resources.icon,
                 Text = "v" + fvi.FileVersion,
-                ContextMenu = new ContextMenu(new MenuItem[] {
-                    new MenuItem("Exit", Exit),
-                    new MenuItem("Summary", Summary),
+                ContextMenu = new ContextMenu(new[]
+                {
                     new MenuItem("Log", Log),
+                    new MenuItem("Summary", Summary),
                     new MenuItem("Day report", DayReport),
+                    new MenuItem("-"),
+                    autoStartItem,
+                    new MenuItem("Exit", Exit)
                 }),
                 Visible = true
             };
 
-            int min = ConfigFile.Instance.GetValue<int>("Time");
-            timer.Interval = min * 60 * 1000;
-            timer.Tick += new EventHandler(onTimer_log);
+            ApplyAutoStartPreference();
+            UpdateAutoStartMenu();
+
+            int min = ConfigFile.Instance.GetValue<int>("Time", 20);
+            long intervalMs = Math.Max(1, min) * 60L * 1000;
+            timer.Interval = (int)Math.Min(intervalMs, int.MaxValue);
+            timer.Tick += OnTimerLog;
             timer.Start();
 
-            timer_icon.Interval = 1000; // tout les 1s
-            timer_icon.Tick += new EventHandler(onTimer_icon);
+            timer_icon.Interval = 1000;
+            timer_icon.Tick += OnTimerIcon;
             timer_icon.Start();
 
-            timer_day_report.Interval = 60 * 1000; // verification toutes les minutes
-            timer_day_report.Tick += new EventHandler(onTimer_day_report);
+            timer_day_report.Interval = 60 * 1000;
+            timer_day_report.Tick += OnTimerDayReport;
             timer_day_report.Start();
 
             CheckDayReportSchedule();
-            update_tray_icon();
+            UpdateTrayIcon();
         }
 
-        private void update_tray_icon()
+        private void UpdateAutoStartMenu()
         {
-            // mise à jour du timer en fonction de temps passé depuis le dernier log
-            // int min = ConfigFile.Instance.GetValue<int>("Time"); // temps configuré
-            // Datetime.Now - last_time => temps restant avant log
-            // trayIcon.Icon = Resources.icon;
-            // Tranche de 25%
+            bool enabled = AutoStart.IsEnabled;
+            autoStartItem.Checked = enabled;
+            autoStartItem.Text = enabled
+                ? "Start with Windows (on)"
+                : "Start with Windows (off)";
         }
 
-        private void onTimer_icon(object sender, EventArgs e)
+        /// <summary>
+        /// Active le démarrage automatique au premier lancement, puis respecte
+        /// le choix de l'utilisateur enregistré dans Config.xml.
+        /// </summary>
+        private void ApplyAutoStartPreference()
         {
-            update_tray_icon();
+            bool wanted = ConfigFile.Instance.GetValue<bool>("StartWithWindows", true);
+
+            if (!ConfigFile.Instance.HasValue("StartWithWindows"))
+            {
+                ConfigFile.Instance.SetValue("StartWithWindows", true);
+            }
+
+            try
+            {
+                if (wanted)
+                {
+                    // Réécrit aussi la commande si une mise à jour ClickOnce a changé le chemin.
+                    AutoStart.Enable();
+                }
+                else if (AutoStart.IsEnabled)
+                {
+                    AutoStart.Disable();
+                }
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("Démarrage automatique non appliqué : " + ex.Message);
+            }
         }
 
-        private void onTimer_day_report(object sender, EventArgs e)
+        private void ToggleAutoStart(object sender, EventArgs e)
+        {
+            try
+            {
+                bool enabled = AutoStart.Toggle();
+                ConfigFile.Instance.SetValue("StartWithWindows", enabled);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show(
+                    "Impossible de modifier le démarrage automatique : " + ex.Message,
+                    "TimeLogger",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
+
+            UpdateAutoStartMenu();
+        }
+
+        private void UpdateTrayIcon()
+        {
+            // Réservé à une future progression visuelle du timer.
+        }
+
+        private void OnTimerIcon(object sender, EventArgs e)
+        {
+            UpdateTrayIcon();
+        }
+
+        private void OnTimerDayReport(object sender, EventArgs e)
         {
             CheckDayReportSchedule();
         }
@@ -118,9 +181,8 @@ namespace TimeLoggerApp
 
         private void Log(object sender, EventArgs e)
         {
-            // sauvegarde de la date de déclanchement
             last_time = DateTime.Now;
-            onTimer_log(sender, e);
+            OnTimerLog(sender, e);
         }
 
         private void DayReport(object sender, EventArgs e)
@@ -131,10 +193,13 @@ namespace TimeLoggerApp
                 return;
             }
 
-            DateTime d = DateTime.Now;
-            SQLiteConnection conn = SqliteUtil.CreateConnection();
-            SqliteUtil.InsertReport(conn, d.ToString(CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern + " " + CultureInfo.CurrentCulture.DateTimeFormat.LongTimePattern), report.Trim());
-            last_day_report_prompt_date = d.Date;
+            DateTime now = DateTime.Now;
+            SqliteUtil.InsertReport(
+                now.ToString(CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern + " " +
+                             CultureInfo.CurrentCulture.DateTimeFormat.LongTimePattern),
+                report.Trim());
+
+            last_day_report_prompt_date = now.Date;
         }
 
         private string ShowDayReportPopup()
@@ -148,10 +213,37 @@ namespace TimeLoggerApp
                 popup.StartPosition = FormStartPosition.CenterScreen;
                 popup.TopMost = true;
 
-                Label label = new Label() { Left = 12, Top = 12, Width = 560, Text = "Saisir le rapport de la journée" };
-                TextBox textBox = new TextBox() { Left = 12, Top = 35, Width = 560, Height = 150, Multiline = true };
-                Button buttonOk = new Button() { Text = "Ajouter", Left = 497, Width = 75, Top = 195, DialogResult = DialogResult.OK };
-                Button buttonCancel = new Button() { Text = "Annuler", Left = 412, Width = 75, Top = 195, DialogResult = DialogResult.Cancel };
+                var label = new Label
+                {
+                    Left = 12,
+                    Top = 12,
+                    Width = 560,
+                    Text = "Saisir le rapport de la journée"
+                };
+                var textBox = new TextBox
+                {
+                    Left = 12,
+                    Top = 35,
+                    Width = 560,
+                    Height = 150,
+                    Multiline = true
+                };
+                var buttonOk = new Button
+                {
+                    Text = "Ajouter",
+                    Left = 497,
+                    Width = 75,
+                    Top = 195,
+                    DialogResult = DialogResult.OK
+                };
+                var buttonCancel = new Button
+                {
+                    Text = "Annuler",
+                    Left = 412,
+                    Width = 75,
+                    Top = 195,
+                    DialogResult = DialogResult.Cancel
+                };
 
                 popup.Controls.Add(label);
                 popup.Controls.Add(textBox);
@@ -165,13 +257,10 @@ namespace TimeLoggerApp
         }
 
         /// <summary>
-        /// Affichage de la fenetre de log des temps
+        /// Affichage de la fenêtre de log des temps.
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
-        private void onTimer_log(object sender, EventArgs e)
+        private void OnTimerLog(object sender, EventArgs e)
         {
-            // demande pour logger l’activité en cours
             if (form == null || form.isclosed)
             {
                 form = new Form1();
@@ -181,30 +270,29 @@ namespace TimeLoggerApp
             }
             else
             {
-                DateTime d;
-                d = DateTime.Now;
-                SQLiteConnection conn = SqliteUtil.CreateConnection();
-                SqliteUtil.InsertData(conn, d.ToString(CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern + " " + CultureInfo.CurrentCulture.DateTimeFormat.LongTimePattern), "AFK");
+                DateTime now = DateTime.Now;
+                SqliteUtil.InsertData(
+                    now.ToString(CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern + " " +
+                                 CultureInfo.CurrentCulture.DateTimeFormat.LongTimePattern),
+                    "AFK");
             }
         }
 
         /// <summary>
-        /// Quitter l’application
+        /// Quitter l'application.
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void Exit(object sender, EventArgs e)
         {
             trayIcon.Visible = false;
+            timer.Stop();
+            timer_icon.Stop();
             timer_day_report.Stop();
             Application.Exit();
         }
 
         /// <summary>
-        /// Affichage du résumé des temps
+        /// Affichage du résumé des temps.
         /// </summary>
-        /// <param name="sender"></param>
-        /// <param name="e"></param>
         private void Summary(object sender, EventArgs e)
         {
             if (summary == null || summary.isclosed)

@@ -1,37 +1,43 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
-using System.Threading.Tasks;
-using System.Windows.Forms;
 using System.Xml.Linq;
 
 namespace TimeLoggerApp
 {
     public class ConfigFile
     {
+        #region Constantes
+
+        private const string DefaultConfig =
+            "<?xml version=\"1.0\" encoding=\"utf-8\" ?>\r\n" +
+            "<Configuration>\r\n" +
+            "  <!--Temps entre chaque rappel en minute -->\r\n" +
+            "  <Time>20</Time>\r\n" +
+            "  <!--Heure de déclenchement automatique du day report -->\r\n" +
+            "  <DayReportHour>17</DayReportHour>\r\n" +
+            "  <!--Lancer TimeLogger à la connexion de l'utilisateur -->\r\n" +
+            "  <StartWithWindows>true</StartWithWindows>\r\n" +
+            "</Configuration>\r\n";
+
+        #endregion
+
         #region Propriétés
-        private static String _configFileName = "Config\\Config.xml";
-        public static String ConfigFileName
-        {
-            get
-            {
-                return _configFileName;
-            }
-        }
 
+        /// <summary>
+        /// Fichier de configuration dans le profil utilisateur, jamais dans le dossier d'installation.
+        /// </summary>
+        public static String ConfigFileName => AppPaths.ConfigFilePath;
 
-        private XDocument _xDoc;
-        public XDocument XDoc
-        {
-            get
-            {
-                return _xDoc;
-            }
-        }
+        private readonly XDocument _xDoc;
+        public XDocument XDoc => _xDoc;
+
         #endregion
 
         #region Singleton
+
         private static ConfigFile _instance;
         public static ConfigFile Instance
         {
@@ -45,77 +51,114 @@ namespace TimeLoggerApp
             }
             set { _instance = value; }
         }
+
         #endregion
 
         #region Constructeur
+
         private ConfigFile()
         {
-            if (!System.IO.File.Exists(ConfigFileName))
-            {
-                Console.WriteLine(string.Format("Le fichier de configuration '{0}' n'a pas été trouvé. Les valeurs par défaut seront utilisées.", ConfigFileName));
-                MessageBox.Show("Le fichier de configuation n'a pas été trouvé, fermeture de l'application");
+            EnsureConfigFile();
 
+            try
+            {
+                _xDoc = XDocument.Load(ConfigFileName);
+            }
+            catch
+            {
+                RecreateConfigFile();
+                _xDoc = XDocument.Load(ConfigFileName);
+            }
+        }
+
+        #endregion
+
+        #region Méthodes privées
+
+        private static void EnsureConfigFile()
+        {
+            Directory.CreateDirectory(AppPaths.DataDirectory);
+
+            if (File.Exists(ConfigFileName))
+            {
+                return;
+            }
+
+            string template = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Config", "Config.xml");
+            if (File.Exists(template))
+            {
+                File.Copy(template, ConfigFileName);
             }
             else
             {
-                _xDoc = XDocument.Load(_configFileName);
+                File.WriteAllText(ConfigFileName, DefaultConfig, new UTF8Encoding(false));
             }
         }
+
+        private static void RecreateConfigFile()
+        {
+            if (File.Exists(ConfigFileName))
+            {
+                File.Copy(ConfigFileName, ConfigFileName + ".bak", true);
+            }
+
+            File.Delete(ConfigFileName);
+            EnsureConfigFile();
+        }
+
         #endregion
 
-        #region Méthodes
+        #region Méthodes publiques
+
         /// <summary>
-        /// Get the value of a specific parameter - Default value if a problem occured
+        /// Lit une valeur. La valeur par défaut est utilisée si la clé est absente.
         /// </summary>
-        /// <typeparam name="T">The type of the parameter</typeparam>
-        /// <param name="paramName">the name of the parameter</param>
-        /// <param name="section">the section. Server by default. Look at the config.xml file for others</param>
-        /// <param name="defaultValue">The value return if something cause exception</param>
-        /// <returns>The value in the good type - could be exception. See exception section for details</returns>
-        /// <exception cref="InvalidCastException">The cast is impossible</exception>
-        /// <exception cref="Exception">Other exception</exception>
         public T GetValue<T>(String paramName, T defaultValue = default(T), String section = "Configuration")
         {
             try
             {
                 String query = XDoc.Element(section)
-                               .Element(paramName)
-                               .Value;
+                                   .Element(paramName)
+                                   .Value;
 
                 return ConvertValue<T>(query);
             }
             catch (Exception)
             {
-                Console.WriteLine(string.Format("La clé {0} de la section {1} n'a pas été trouvé dans le fichier de configuration. La valeur par défaut {2} a été utilisée.", paramName, section, defaultValue.ToString()));
+                Console.WriteLine(string.Format(
+                    "La clé {0} de la section {1} n'a pas été trouvée. Valeur par défaut : {2}.",
+                    paramName, section, defaultValue));
                 return defaultValue;
             }
         }
-        /// <summary>
-        /// Convert a string in a specific type
-        /// </summary>
-        /// <typeparam name="T">The type to convert into</typeparam>
-        /// <param name="value">The parameter name</param>
-        /// <returns>The param converted in a specific type</returns>
-        /// <exception cref="InvalidCastException"></exception>
+
         private static T ConvertValue<T>(string value)
         {
             return (T)Convert.ChangeType(value, typeof(T));
         }
+
         /// <summary>
-        /// Set the value of a specific parameter - Returns true if all went well, false otherwise
+        /// Écrit une valeur dans le fichier de configuration utilisateur.
         /// </summary>
-        /// <typeparam name="T">The type of the parameter</typeparam>
-        /// <param name="paramName">The name of the parameter</param>
-        /// <param name="value">The value to set to the given parameter</param>
-        /// <param name="section">The section, configuration by default</param>
-        /// <returns>A result boolean to know if the operation went well</returns>
         public bool SetValue<T>(String paramName, T value, String section = "Configuration")
         {
             try
             {
-                XElement query = XDoc.Element(section).
-                                Element(paramName);
-                query.Value = (String)Convert.ChangeType(value, typeof(string));
+                XElement sectionElement = XDoc.Element(section);
+                if (sectionElement == null)
+                {
+                    sectionElement = new XElement(section);
+                    XDoc.Add(sectionElement);
+                }
+
+                XElement query = sectionElement.Element(paramName);
+                if (query == null)
+                {
+                    query = new XElement(paramName);
+                    sectionElement.Add(query);
+                }
+
+                query.Value = value == null ? string.Empty : value.ToString();
                 XDoc.Save(ConfigFileName);
                 return true;
             }
@@ -124,38 +167,35 @@ namespace TimeLoggerApp
                 Console.WriteLine(ex.Message);
                 return false;
             }
+        }
 
+        public bool HasValue(String paramName, String section = "Configuration")
+        {
+            return XDoc != null && XDoc.Element(section)?.Element(paramName) != null;
         }
 
         public List<CoupleParamValeurXml> GetFormatConfigDisplay()
         {
-            List<CoupleParamValeurXml> ListeParametreView = new List<CoupleParamValeurXml>();
+            var listeParametreView = new List<CoupleParamValeurXml>();
 
-            //lecture des différents éléments XML
-            IEnumerable<XElement> query = XDoc.Element("Configuration").Elements();
-
-            //Pour chaque éléments XML
-            foreach (XElement XmlItem in query)
+            foreach (XElement xmlItem in XDoc.Element("Configuration").Elements())
             {
-                CoupleParamValeurXml coupleParamValeur = new CoupleParamValeurXml();
-                coupleParamValeur.Valeur = XmlItem.Value.ToString();
-                coupleParamValeur.Nom = XmlItem.Name.ToString();
-
-                ListeParametreView.Add(coupleParamValeur);
+                listeParametreView.Add(new CoupleParamValeurXml
+                {
+                    Nom = xmlItem.Name.ToString(),
+                    Valeur = xmlItem.Value
+                });
             }
 
-            return ListeParametreView;
+            return listeParametreView;
         }
+
         #endregion
     }
 
-    /// <summary>
-    /// Classe représentant un élément XML dans le fichier de configuration
-    /// </summary>
     public class CoupleParamValeurXml
     {
         public string Nom { get; set; }
-
         public string Valeur { get; set; }
     }
 }

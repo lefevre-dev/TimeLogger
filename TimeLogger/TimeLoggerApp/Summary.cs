@@ -2,10 +2,8 @@
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Data;
-using System.Data.SQLite;
 using System.Diagnostics;
 using System.Drawing;
-using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -21,10 +19,8 @@ namespace TimeLoggerApp
         {
             InitializeComponent();
 
-            SQLiteConnection conn = SqliteUtil.CreateConnection();
-            List<DataLog> data = SqliteUtil.SelectData(conn);
-            SQLiteConnection conn_report = SqliteUtil.CreateConnection();
-            List<DataLog> reports = SqliteUtil.SelectReportData(conn_report);
+            List<DataLog> data = SqliteUtil.SelectData();
+            List<DataLog> reports = SqliteUtil.SelectReportData();
 
             // remplissage de la combobox
             List<string> dates = new List<string>();
@@ -82,8 +78,7 @@ namespace TimeLoggerApp
             string selected_combo = comboBox1.Text;
             dataGridView1.Rows.Clear();
             dataGridView2.Rows.Clear();
-            SQLiteConnection conn = SqliteUtil.CreateConnection();
-            List<DataLog> data = SqliteUtil.SelectData(conn);
+            List<DataLog> data = SqliteUtil.SelectData();
             foreach (DataLog log in data)
             {
                 string date_dd_mm_yyyy = log.Date.Split(' ')[0];
@@ -94,8 +89,7 @@ namespace TimeLoggerApp
                 }
             }
 
-            SQLiteConnection conn_report = SqliteUtil.CreateConnection();
-            List<DataLog> reports = SqliteUtil.SelectReportData(conn_report);
+            List<DataLog> reports = SqliteUtil.SelectReportData();
             foreach (DataLog report in reports)
             {
                 string date_dd_mm_yyyy = report.Date.Split(' ')[0];
@@ -120,10 +114,8 @@ namespace TimeLoggerApp
 
         private void button1_Click(object sender, EventArgs e)
         {
-            // ouvre l’explorateur de fichier a l’emplacement de la base de données
-            string appdata = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-            string program_data = Path.Combine(appdata, "TimeLogger");
-            Process.Start(program_data);
+            // ouvre l'explorateur de fichiers à l'emplacement de la base de données
+            Process.Start(AppPaths.DataDirectory);
         }
 
         /// <summary>

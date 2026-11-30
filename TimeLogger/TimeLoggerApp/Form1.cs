@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Data.SQLite;
 using System.Drawing;
 using System.Globalization;
 using System.Windows.Forms;
@@ -27,8 +26,7 @@ namespace TimeLoggerApp
             d = DateTime.Now;
             label1.Text = d.ToString(CultureInfo.CurrentCulture.DateTimeFormat.ShortTimePattern);
 
-            SQLiteConnection conn = SqliteUtil.CreateConnection();
-            List<DataLog> data = SqliteUtil.SelectData(conn);
+            List<DataLog> data = SqliteUtil.SelectData();
             ContextMenu cm = new ContextMenu();
             for (int i = 0; i < Math.Min(data.Count, 10); i++)
             {
@@ -60,12 +58,13 @@ namespace TimeLoggerApp
                 // on ne fait rien
                 return;
             }
-            DateTime d;
-            d = DateTime.Now;
-            // enregistrer la date et le text dans la base sqlite
-            SQLiteConnection conn = SqliteUtil.CreateConnection();
-            SqliteUtil.InsertData(conn, d.ToString(CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern + " " + CultureInfo.CurrentCulture.DateTimeFormat.LongTimePattern), textBox1.Text);
-            this.Close();
+            DateTime d = DateTime.Now;
+            // enregistrer la date et le text dans la base sqlite du profil utilisateur
+            SqliteUtil.InsertData(
+                d.ToString(CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern + " " +
+                           CultureInfo.CurrentCulture.DateTimeFormat.LongTimePattern),
+                textBox1.Text);
+            Close();
         }
 
         private void button2_Click(object sender, EventArgs e)
@@ -73,9 +72,11 @@ namespace TimeLoggerApp
             // il faut qu’il n’y ai rien d’écrit
             if (textBox1.Text == "")
             {
-                SQLiteConnection conn = SqliteUtil.CreateConnection();
-                List<DataLog> data = SqliteUtil.SelectData(conn);
-                textBox1.Text = data[data.Count - 1].Log;
+                List<DataLog> data = SqliteUtil.SelectData();
+                if (data.Count > 0)
+                {
+                    textBox1.Text = data[data.Count - 1].Log;
+                }
             }
         }
     }
