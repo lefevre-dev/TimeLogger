@@ -30,8 +30,8 @@
     <IsWebBootstrapper>false</IsWebBootstrapper>
     <!-- Pas de setup.exe : évite l'installation elevation du runtime .NET. -->
     <BootstrapperEnabled>false</BootstrapperEnabled>
-    <ApplicationVersion>1.2.0.3</ApplicationVersion>
-    <ApplicationRevision>3</ApplicationRevision>
+    <ApplicationVersion>1.2.0.4</ApplicationVersion>
+    <ApplicationRevision>4</ApplicationRevision>
     <MapFileExtensions>true</MapFileExtensions>
     <UpdateEnabled>true</UpdateEnabled>
     <UpdateRequired>false</UpdateRequired>

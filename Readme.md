@@ -25,7 +25,7 @@ Le résultat est dans :
 TimeLogger\TimeLoggerApp\bin\Release\publish\
 ```
 
-Depuis Visual Studio, clic droit sur `TimeLoggerApp` → **Publish…** ; les fichiers sont alors copiés dans `TimeLogger\TimeLoggerApp\publish\`.
+La publication depuis l'interface de Visual Studio est déconseillée : certaines versions (17.12+, 18.x) échouent avec `Could not find a part of the path '...\app.publish\Application Files'` et l'assistant réécrit les réglages de sécurité. Utilise la commande ci-dessus, qui est fiable et conserve le full trust / l'absence de bootstrapper.
 
 `BootstrapperEnabled=false` : aucun `setup.exe` n'est généré, donc aucune installation du runtime .NET avec élévation. L'utilisateur ouvre directement `TimeLoggerApp.application`.
 
